@@ -1,119 +1,84 @@
 # VerySimpleRAG
 
-A small retrieval-augmented generation (RAG) script that answers questions about
-Lilian Weng's article [LLM Powered Autonomous Agents](https://lilianweng.github.io/posts/2023-06-23-agent/),
+A small retrieval-augmented generation (RAG) project that answers questions about
+your documents or Lilian Weng's article [LLM Powered Autonomous Agents](https://lilianweng.github.io/posts/2023-06-23-agent/),
 using models that run locally through [Ollama](https://ollama.com).
 
-## New: chat with your own documents
-
-The original article demo (`hi.py`) is still available below. This second
-iteration adds a local browser interface for uploading PDFs, Word documents,
-UTF-8 text files and Markdown, then asking repeated questions about them.
-
-### Quick start (Windows PowerShell)
-
-Install [Python 3.12](https://www.python.org/downloads/) and
-[Ollama](https://ollama.com/) on your own computer. From the repository directory:
-
-```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements-documents.txt
-ollama pull qwen3:4b
-ollama pull qwen3-embedding:0.6b
-.\.venv\Scripts\python.exe -m streamlit run app.py
-```
-
-On macOS/Linux, use `.venv/bin/python` instead of
-`.\.venv\Scripts\python.exe`. Make sure Ollama is running (open the Ollama
-application or run `ollama serve` if it is not already running).
-Open **http://127.0.0.1:8501** (Streamlit also prints the local URL).
-
-1. Choose one or more documents in the sidebar.
-2. Select **Index documents** and wait for the local embedding process.
-3. Ask a question in the chat box. Answers include references such as `[S1]`.
-4. Expand **Retrieved passages** to see the filename, PDF page (when available),
-   chunk number, exact evidence and cosine similarity score.
-5. Ask another question, adjust **k**, or clear the workspace to start again.
-
-### How the new pipeline works
-
-| Component | Document chat |
-|---|---|
-| Generation | `qwen3:4b` through local Ollama |
-| Embeddings | `qwen3-embedding:0.6b` through local Ollama |
-| Pipeline | LangChain |
-| Vector storage | LangChain `InMemoryVectorStore` (exact cosine similarity) |
-| Chunking | Recursive text splitting, 1,200 characters with 200-character overlap |
-| Retrieval | Top k chunks, 5 by default, adjustable from 1 to 10 |
-| Interface | Streamlit, bound to loopback by default |
-
-The original `hi.py` instead uses Chroma with its default distance metric
-(squared Euclidean) and token-based chunks. The document app uses an independent
-in-memory vector store so each browser session owns its data, rather than
-creating a shared persistent Chroma database. Both use the same Qwen model pair.
-
-### Local data and supported files
-
-- Up to 8 files per selection, 10 MiB each, 30 MiB combined.
-- Text PDFs: up to 200 pages per file; scanned/image-only PDFs need OCR first.
-  Pages without extractable text are reported. Password-protected PDFs are rejected.
-- Standard DOCX: document body and table paragraphs. No embedded files, macros,
-  external links, page layout, headers or footers are processed. The ZIP package
-  is checked before parsing, including entry-count and expansion-size limits.
-- TXT/MD: UTF-8 (including BOM); binary/invalid text is rejected.
-- At most 400,000 extracted characters per file, 750,000 total, and 1,000 chunks.
-  Files are validated before embedding and a bad file prevents indexing the batch.
-- Changing the selected files invalidates the old index and conversation, even
-  when the filename stays the same. Clear workspace resets the selection and
-  index. Documents, vectors and the last 12 turns are held in session memory;
-  there is no document database or disk upload in the app. Server restart loses
-  the session. Keep this app on your own computer; it has no multi-user login or
-  public-hosting hardening.
-- Ollama requests use `127.0.0.1:11434` and the two local model tags. App calls
-  disable LangSmith tracing; Streamlit usage statistics are disabled. The app
-  doesn't send uploaded documents to cloud services. Install packages and
-  download models before working offline.
-- The prompt requires evidence-only answers and source IDs, with a refusal when
-  evidence is insufficient. Invalid/missing reference IDs are rejected. This is
-  not a guarantee that every claim is supported: check the exact excerpts.
-  Answers do not execute Markdown links or images. Each question is independent
-  (the history is displayed, not fed to the model).
-
-### Tests
-
-```powershell
-.\.venv\Scripts\python.exe -m unittest discover -s tests -v
-```
-
-Tests use generated sample PDFs, DOCX, text and Markdown, deterministic
-embeddings/chat responses, a local stub of the Ollama API, and Streamlit's
-widget test harness. No model downloads or private documents are needed for
-these tests. To check actual answer quality, start Ollama, index a disposable
-document with known facts, ask a known question, and inspect the references.
-Also ask an unrelated question and confirm the model abstains. Repeat with a
-changed upload and a second browser session.
-
----
+Version 2 adds a simple browser interface for uploading documents and asking
+questions about them. The original article demo (Version 1) is still available.
 
 ## How it works
 
-1. Downloads the article and extracts its text.
+1. Reads the uploaded documents and extracts their text.
 2. Splits the text into overlapping chunks.
-3. Embeds the chunks and stores them in an in-memory Chroma database.
+3. Embeds the chunks and stores them in an in-memory vector store.
 4. Retrieves the chunks most similar to your question.
-5. Asks the chat model to answer using only those chunks.
+5. Asks the chat model to answer using only those chunks and include source references.
+
+Both versions use LangChain, `qwen3:4b` as the chat model and
+`qwen3-embedding:0.6b` as the embedding model. Version 2 uses LangChain's
+`InMemoryVectorStore` with cosine similarity. Version 1 downloads the article
+and uses an in-memory Chroma database with squared Euclidean distance.
 
 ## Setup
 
-You need Python 3, Ollama (installed and running) and an internet connection to fetch the article.
+You need Python (3.12 recommended), Ollama (installed and running) and an internet
+connection to download the models and packages.
 
 ```bash
 ollama pull qwen3:4b
 ollama pull qwen3-embedding:0.6b
+```
+
+### Version 2 (documents)
+
+From the repository directory, run these commands in Windows PowerShell:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-documents.txt
+```
+
+On macOS/Linux, use `.venv/bin/python` instead of `.\.venv\Scripts\python.exe`.
+
+### Version 1 (article)
+
+```bash
 pip install requests beautifulsoup4 tiktoken langchain-core langchain-text-splitters langchain-chroma langchain-ollama
 ```
 
+Version 1 also needs an internet connection to fetch the article.
+
 ## Usage
+
+### Version 2 (documents)
+
+```powershell
+.\.venv\Scripts\python.exe -m streamlit run app.py
+```
+
+Open [http://127.0.0.1:8501](http://127.0.0.1:8501).
+
+1. Upload one or more PDF, DOCX, TXT or Markdown files.
+2. Click **Index documents**.
+3. Ask a question about your documents.
+
+The app shows the answer with references such as `[S1]`. Expand **Retrieved
+passages** to see the original text, filename, chunk, PDF page (if available)
+and cosine similarity. Check these passages to verify the answer.
+
+Upload up to 8 files, 10 MiB each and 30 MiB in total. PDFs must contain
+extractable text (scanned PDFs need OCR first) and have no more than 200 pages.
+Password-protected PDFs are not supported. DOCX files use body and table text;
+TXT and Markdown files must be UTF-8. The app limits extraction to 400,000
+characters per file, 750,000 in total and 1,000 chunks.
+
+Documents and vectors stay in your local browser session's server memory.
+Changing the uploads or clicking **Clear workspace** clears the previous index
+and chat. Each question retrieves its own evidence independently of chat history.
+The app is intended for local use and has no login for public hosting.
+
+### Version 1 (article)
 
 ```bash
 python hi.py
@@ -124,7 +89,16 @@ The script prints the retrieved chunks, then the answer.
 
 ## Settings
 
-Change these near the top of `hi.py`.
+For Version 2, change these near the top of `document_rag.py`. Adjust k in the
+sidebar (1–10).
+
+| Setting | Default | What it does |
+|---|---|---|
+| `CHUNK_SIZE` | `1200` | Maximum chunk size in characters |
+| `CHUNK_OVERLAP` | `200` | Maximum characters repeated between neighbouring chunks |
+| `DEFAULT_K` | `5` | Number of chunks retrieved for each question |
+
+For Version 1, change these near the top of `hi.py`.
 
 | Setting | Default | What it does |
 |---|---|---|
@@ -132,3 +106,14 @@ Change these near the top of `hi.py`.
 | `CHUNK_SIZE` | `300` | Maximum chunk size in tokens |
 | `CHUNK_OVERLAP` | `50` | Maximum tokens repeated between neighbouring chunks |
 | `TOP_K` | `5` | Number of chunks retrieved for each question |
+
+## Testing
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
+
+The tests use sample documents and simulated local model responses. To test
+answer quality, index a document with known facts, ask a question and check
+the retrieved passages. Ask a question unrelated to the documents to check
+whether the model says it doesn't have enough information.
