@@ -1,0 +1,9 @@
+streamlit>=1.69,<2
+langchain-core>=1.9,<2
+langchain-text-splitters>=1.2,<2
+langchain-ollama>=1.2,<2
+pypdf>=6.21,<7
+defusedxml>=0.7.1,<1
+numpy>=1.25,<3
+
+langsmith>=0.16.12,<1
