@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import hashlib
 import io
 import json
@@ -20,6 +21,13 @@ from langchain_core.vectorstores import InMemoryVectorStore
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langsmith import tracing_context
 from pypdf import PdfReader
+
+Progress = Callable[[str], None]
+
+
+def quiet(message: str) -> None:
+    pass
+
 
 CHAT_MODEL = "qwen3:4b"
 EMBEDDING_MODEL = "qwen3-embedding:0.6b"
@@ -234,12 +242,13 @@ def extract_sections(upload: Upload) -> tuple[list[tuple[str, str]], list[str]]:
     return sections, notices
 
 
-def prepare_documents(uploads: list[Upload]) -> tuple[list[Document], tuple[str, ...]]:
+def prepare_documents(uploads: list[Upload], progress: Progress = quiet) -> tuple[list[Document], tuple[str, ...]]:
     """Validate and extract every file before embedding anything."""
     validate_uploads(uploads)
     splitter = RecursiveCharacterTextSplitter(chunk_size=CHUNK_SIZE, chunk_overlap=CHUNK_OVERLAP)
     chunks, notices, total = [], [], 0
-    for upload in uploads:
+    for number_in_batch, upload in enumerate(uploads, 1):
+        progress(f"Reading and splitting document {number_in_batch} of {len(uploads)}…")
         sections, file_notices = extract_sections(upload)
         notices.extend(file_notices)
         for location, text in sections:
@@ -279,25 +288,31 @@ def local_chat():
     )
 
 
-def build_index(uploads: list[Upload], embeddings: Embeddings | None = None) -> DocumentIndex:
-    chunks, notices = prepare_documents(uploads)
+def build_index(uploads: list[Upload], embeddings: Embeddings | None = None, *, progress: Progress = quiet) -> DocumentIndex:
+    progress("Validating documents…")
+    chunks, notices = prepare_documents(uploads, progress)
+    progress(f"Embedding 0 of {len(chunks)} chunks…")
     # Each index has its own dictionary. No disk persistence or shared collection.
     # Disable external LangSmith tracing even if the user's environment enables it.
     with tracing_context(enabled=False):
         store = InMemoryVectorStore(embeddings if embeddings is not None else local_embeddings())
         # Batch requests to keep memory and individual Ollama requests bounded.
         for start in range(0, len(chunks), 32):
-            store.add_documents(chunks[start:start + 32])
+            batch = chunks[start:start + 32]
+            store.add_documents(batch)
+            progress(f"Embedded {start + len(batch)} of {len(chunks)} chunks.")
+    progress("Index ready.")
     return DocumentIndex(store, len(uploads), len(chunks), notices)
 
 
-def ask_question(index: DocumentIndex, question: str, k: int = DEFAULT_K, model=None) -> Answer:
+def ask_question(index: DocumentIndex, question: str, k: int = DEFAULT_K, model=None, *, progress: Progress = quiet) -> Answer:
     question = question.strip()
     if not question or len(question) > MAX_QUESTION_CHARS:
         raise ValueError(f"Enter a question of 1–{MAX_QUESTION_CHARS:,} characters.")
     if not isinstance(k, int) or not 1 <= k <= MAX_K:
         raise ValueError(f"k must be between 1 and {MAX_K}.")
     with tracing_context(enabled=False):
+        progress("Embedding the question and searching for matching passages…")
         matches = index.store.similarity_search_with_score(question, k=min(k, index.chunk_count))
         # Ignore non-finite scores rather than sending unusable evidence to the model.
         sources = tuple(
@@ -307,6 +322,7 @@ def ask_question(index: DocumentIndex, question: str, k: int = DEFAULT_K, model=
             )
         )
         if not sources:
+            progress("No usable passages found.")
             return Answer(NO_ANSWER, ())
         evidence = [
             {"id": s.id, "filename": s.filename, "location": s.location, "text": s.text}
@@ -319,7 +335,9 @@ def ask_question(index: DocumentIndex, question: str, k: int = DEFAULT_K, model=
                 {"question": question, "evidence": evidence}, ensure_ascii=False
             )),
         ]
+        progress(f"Retrieved {len(sources)} passages. Generating the answer with Qwen…")
         response = (model if model is not None else local_chat()).invoke(messages)
+    progress("Checking source references…")
     text = response.content.strip() if isinstance(response.content, str) else ""
     if text == NO_ANSWER:
         return Answer(NO_ANSWER, sources)
@@ -343,18 +361,18 @@ class Workspace:
             self.index = None
             self.history.clear()
 
-    def rebuild(self, uploads: list[Upload], embeddings: Embeddings | None = None) -> None:
+    def rebuild(self, uploads: list[Upload], embeddings: Embeddings | None = None, *, progress: Progress = quiet) -> None:
         # Clear before a failed rebuild, so old documents can never answer the new selection.
         self.index = None
         self.history.clear()
         self.selected = None
         self.select(selection_key(uploads))
-        self.index = build_index(uploads, embeddings)
+        self.index = build_index(uploads, embeddings, progress=progress)
 
-    def ask(self, question: str, k: int = DEFAULT_K, model=None) -> Answer:
+    def ask(self, question: str, k: int = DEFAULT_K, model=None, *, progress: Progress = quiet) -> Answer:
         if self.index is None:
             raise ValueError("Index your selected documents before asking questions.")
-        result = ask_question(self.index, question, k, model)
+        result = ask_question(self.index, question, k, model, progress=progress)
         self.history.append((question.strip(), result))
         del self.history[:-MAX_HISTORY]
         return result

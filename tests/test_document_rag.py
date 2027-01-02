@@ -238,5 +238,24 @@ class RagTests(unittest.TestCase):
         self.assertEqual(workspace.history, [])
 
 
+class ProgressTests(unittest.TestCase):
+    def test_progress_tracks_work_without_private_content(self):
+        events = []
+        workspace = rag.Workspace()
+        workspace.rebuild([rag.Upload("private.txt", b"cyclamen " * 5000)],
+                          KeywordEmbeddings(), progress=events.append)
+        count = workspace.index.chunk_count
+        self.assertGreater(count, 32)
+        self.assertIn(f"Embedded 32 of {count} chunks.", events)
+        self.assertEqual(events[-2], f"Embedded {count} of {count} chunks.")
+        model = RecordingChat("Unsupported [S99]")
+        result = workspace.ask("cyclamen?", k=2, model=model, progress=events.append)
+        self.assertEqual(result.text, rag.INVALID_ANSWER)
+        self.assertIn("Retrieved 2 passages", events[-2])
+        self.assertIn("Checking source", events[-1])
+        for private in ("private.txt", "cyclamen", "Unsupported"):
+            self.assertNotIn(private, " ".join(events))
+
+
 if __name__ == "__main__":
     unittest.main()

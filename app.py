@@ -11,6 +11,17 @@ from document_rag import (
 st.set_page_config(page_title="VerySimpleRAG | Document chat", page_icon="📚", layout="wide")
 
 
+def live_progress():
+    # Never send filenames, prompts, passages or answers to the shared console.
+    line = st.empty()
+
+    def report(message):
+        print(f"[VerySimpleRAG] {message}", flush=True)
+        line.text(message)
+
+    return report
+
+
 def clear_workspace():
     st.session_state.workspace = Workspace()
     st.session_state.upload_generation += 1
@@ -65,12 +76,14 @@ with st.sidebar:
     if error:
         st.error(error)
     if st.button("Index documents", type="primary", disabled=key is None, width="stretch"):
+        report = live_progress()
         try:
-            with st.spinner("Reading, chunking and embedding your documents locally…"):
-                workspace.rebuild(uploads)
+            workspace.rebuild(uploads, progress=report)
         except UploadError as exc:
+            report("Indexing stopped.")
             st.error(str(exc))
         except Exception:
+            report("Indexing failed.")
             st.error(
                 f"Indexing failed. Make sure Ollama is running locally and "
                 f"'{EMBEDDING_MODEL}' is installed. Retry indexing."
@@ -110,13 +123,16 @@ if question and workspace.index is not None:
     with st.chat_message("user"):
         st.text(question)
     with st.chat_message("assistant"):
+        report = live_progress()
         try:
-            with st.spinner("Finding relevant passages and generating an answer…"):
-                answer = workspace.ask(question, k=k)
+            answer = workspace.ask(question, k=k, progress=report)
+            report("Finished checking the answer.")
             show_answer(answer)
         except ValueError as exc:
+            report("Question stopped.")
             st.error(str(exc))
         except Exception:
+            report("Question failed.")
             st.error(
                 f"Question failed. Check that Ollama and '{CHAT_MODEL}' are available locally, "
                 "then try again."
