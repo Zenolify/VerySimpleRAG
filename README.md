@@ -63,6 +63,11 @@ Open [http://127.0.0.1:8501](http://127.0.0.1:8501).
 2. Click **Index documents**.
 3. Ask a question about your documents.
 
+The browser and terminal show progress as each file is read, each batch of
+chunks is embedded and Qwen generates the answer. The terminal shows counts
+and stages, not your filenames, questions or document text. The app checks
+source references before displaying the answer.
+
 The app shows the answer with references such as `[S1]`. Expand **Retrieved
 passages** to see the original text, filename, chunk, PDF page (if available)
 and cosine similarity. Check these passages to verify the answer.
